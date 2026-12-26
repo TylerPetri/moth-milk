@@ -12,7 +12,7 @@ test('backend live key cannot switch a test reservation into a real payment', as
  app.prepareKey = 'pk_live_unexpected_fixture'; await seed(page, { 'moth-milk-bag': [item] });
  await page.goto('/checkout'); await details(page); await page.getByRole('button', { name: /Continue to payment/ }).click();
  await expect(page.getByRole('alert')).toContainText('Please don’t pay again');
- await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
  expect(await page.evaluate(() => window.__stripeKeys || [])).toEqual([]);
  expect(await page.evaluate(() => window.__confirms || 0)).toBe(0);
  expect(app.prepares).toHaveLength(1);
@@ -26,4 +26,19 @@ test('backend live key on resume retains the original attempt and never confirms
  expect(await page.evaluate(() => window.__confirms || 0)).toBe(0);
  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-pending-checkout')).idempotency_key)).toBe(key);
  expect(app.prepares).toHaveLength(0);
+});
+
+test('demo instructions are visible and a live backend profile cannot create an order', async ({ page, app }) => {
+ app.paymentConfig = {payment_environment:'live',checkout_enabled:true,is_test:false,publishable_key:'pk_live_fixture'};
+ await seed(page, {'moth-milk-bag':[item]}); await page.goto('/checkout'); await details(page);
+ await expect(page.getByText(/4242 4242 4242 4242/)).toBeVisible();
+ await page.getByRole('button', {name:/Continue to payment/}).click();
+ await expect(page.getByRole('alert')).toContainText('Demo checkout is temporarily unavailable');
+ expect(app.prepares).toHaveLength(0); expect(await page.evaluate(()=>window.__confirms || 0)).toBe(0);
+});
+test('verified test order confirmation clearly excludes real delivery',async({page,app})=>{
+ app.paymentEnvironment='test';app.status='confirmed';
+ await seed(page,{'moth-milk-pending-checkout':pending});await page.goto('/checkout');
+ await expect(page.getByText('Demo order confirmed. No money was collected and no items will be shipped.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Track your things'})).toHaveCount(0);
 });

@@ -9,6 +9,7 @@
   import { catalog, variantFor } from '$lib/catalog.ts';
   import { api } from '$lib/api.ts';
   import { loadStripe } from '$lib/stripe.ts';
+  import { assertDemoConfiguration, isTestPublishableKey } from '$lib/demo-payment.ts';
   import { friendlyError, isUnavailable, watchRecovery } from '$lib/recovery.ts';
   import { checkoutFingerprint, migrateCheckoutFingerprints, readSaved, writeSaved, saveReceipt, receipts, money, shipmentLabel, checkoutAttempts, saveCheckoutAttempt, removeCheckoutAttempt } from '$lib/checkout.ts';
 
@@ -17,7 +18,9 @@
   const stubKey = 'moth-milk-stub-checkout';
   const stubMode = import.meta.env.PUBLIC_PAYMENT_MODE === 'stub';
   let checkoutEnvironment = $state('');
-  const testMode = $derived(checkoutEnvironment ? checkoutEnvironment === 'test' : import.meta.env.PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_'));
+  const configuredTest = isTestPublishableKey(import.meta.env.PUBLIC_STRIPE_PUBLISHABLE_KEY);
+  const testMode = $derived(checkoutEnvironment ? checkoutEnvironment === 'test' : configuredTest);
+  async function verifyDemo() { assertDemoConfiguration(import.meta.env.PUBLIC_STRIPE_PUBLISHABLE_KEY, await api('/v1/payment-config', { cache: 'no-store' })); }
   const subtotal = $derived(ui.cart.reduce((sum, item) => sum + Number(item.price || 0), 0));
   let email = $state(''); let firstName = $state(''); let lastName = $state('');
   let line1 = $state(''); let city = $state(''); let province = $state(''); let postalCode = $state(''); let country = $state('CA');
@@ -44,7 +47,14 @@
   let verifiedClosed = $state(false);
   const canCancel = $derived(Boolean(checkout?.id && (checkout.idempotency_key || auth.userId) && !verifiedClosed && (serverActions?.cancel ?? true) && !receipt && !['paid', 'confirmed'].includes(currentCheckoutStatus) && ['payment', 'waiting', 'failed'].includes(phase)));
   const checkoutOutage = 'Something’s wrong on our end. Your checkout is saved—come back here to check it. Please don’t pay again.';
+  function isDemoPaymentError(err: unknown) {
+    return Boolean(err && typeof err === 'object' && 'code' in err && ['demo_payment_unavailable','payment_environment_mismatch'].includes(String(err.code)));
+  }
   function showError(err: unknown) {
+    if (isDemoPaymentError(err)) {
+      error = checkout?.id ? 'Demo checkout is temporarily unavailable. Please don’t pay again. Your original checkout is saved.' : 'Demo checkout is temporarily unavailable. No payment will be attempted. Your bag is preserved.';
+      if (checkout?.id) { phase = 'waiting'; notice = checkoutOutage; destroyPaymentElement(); } return;
+    }
     if (err && typeof err === 'object' && 'code' in err && err.code === 'checkout_restart_allowed') {
       resetClosedCheckout();
       notice = 'The earlier checkout is closed. Your bag is still here—try again when you’re ready.';
@@ -86,9 +96,9 @@
     paymentElement = null;
     element?.destroy();
   }
-  async function paymentScreen(secret: string, publishableKey?: string) {
-    if (publishableKey) checkoutEnvironment = publishableKey.startsWith('pk_test_') ? 'test' : 'live';
-    stripe = await loadStripe(publishableKey);
+  async function paymentScreen(secret: string, publishableKey?: string, paymentEnvironment?: string) {
+    stripe = await loadStripe(publishableKey, paymentEnvironment);
+    checkoutEnvironment = 'test';
     if (stopped) return;
     if (!stripe) throw new Error('Secure card entry is unavailable.');
     destroyPaymentElement();
@@ -194,7 +204,7 @@
     const proof = new URLSearchParams(location.hash.slice(1)).get('proof') || urlParams.get('tracking_proof');
     receipt = orderId ? receipts().find(item => item.id === orderId) ?? (auth.userId ? { id: orderId } : null) : null;
     if (orderId && proof) { await api('/v1/auth/receipt', { method: 'POST', body: JSON.stringify({ id: orderId, tracking_proof: proof }) }); receipt = saveReceipt({ ...receipt, id: orderId, tracking_proof: proof }); history.replaceState(history.state, '', `/checkout?order=${encodeURIComponent(orderId)}`); }
-    if (receipt) { total = receipt.total ?? null; currency = receipt.currency || 'CAD'; phase = receipt.status === 'confirmed' ? 'confirmed' : 'waiting'; notice = receipt.status === 'confirmed' ? 'It is yours. Your order is confirmed.' : 'Checking your receipt…'; await waitForConfirmation(); return; }
+    if (receipt) { checkoutEnvironment = receipt.payment_environment || ''; total = receipt.total ?? null; currency = receipt.currency || 'CAD'; phase = receipt.status === 'confirmed' ? 'confirmed' : 'waiting'; notice = receipt.status === 'confirmed' ? 'It is yours. Your order is confirmed.' : 'Checking your receipt…'; await waitForConfirmation(); return; }
     if (orderId) { error = 'This receipt is not saved on this device. Open the tracking link from your order email.'; return; }
     if (stubMode) {
       const savedStub = stubCheckout || readSaved<PendingCheckout>(stubKey);
@@ -217,7 +227,7 @@
     checkout = saved; restore(saved); phase = 'waiting'; notice = 'Checking your saved checkout. Please don’t pay again.';
     if (!saved.id && !saved.body?.customer_email) { phase = 'waiting'; notice = 'Your checkout is saved, but its details could not be recovered. Please don’t pay again. Return using your order email or contact the shop.'; return; }
     if (!saved.id) {
-      try { const response = await api('/v1/orders/prepare', { method: 'POST', timeoutMs: 15000, body: JSON.stringify(saved.body), ...(auth.access ? { token: auth.access } : {}) }); saveCheckout({ ...saved, id: response.id, total: response.total }); total = response.total; await paymentScreen(response.payment_client_secret, response.publishable_key); }
+      try { await verifyDemo(); const response = await api('/v1/orders/prepare', { method: 'POST', timeoutMs: 15000, body: JSON.stringify(saved.body), ...(auth.access ? { token: auth.access } : {}) }); saveCheckout({ ...saved, id: response.id, total: response.total }); total = response.total; await paymentScreen(response.payment_client_secret, response.publishable_key, response.payment_environment); }
       catch (err) { showError(err); }
       return;
     }
@@ -225,17 +235,19 @@
       await status();
       if (phase === 'waiting' && currentCheckoutStatus === 'reserved' && (serverActions?.resume ?? true) && !returnedFromStripe) {
         try {
+          if (!serverActions) await verifyDemo();
           const response = serverActions ? await api(`/v1/orders/${saved.id}/checkout-resume`, { method: 'POST', body: JSON.stringify({ idempotency_key: saved.idempotency_key }) }) : await api('/v1/orders/prepare', { method: 'POST', body: JSON.stringify(saved.body), ...(auth.access ? { token: auth.access } : {}) });
           total = response.total ?? saved.total ?? null; saveCheckout({ ...saved, total });
-          const stripeClient = await loadStripe(response.publishable_key);
+          const stripeClient = await loadStripe(response.publishable_key, response.payment_environment);
           const intent = await stripeClient.retrievePaymentIntent(response.payment_client_secret);
           if (intent.paymentIntent?.status === 'succeeded' || intent.paymentIntent?.status === 'processing') await waitForConfirmation();
-          else await paymentScreen(response.payment_client_secret, response.publishable_key);
+          else await paymentScreen(response.payment_client_secret, response.publishable_key, response.payment_environment);
         } catch (err) {
           if (err && typeof err === 'object' && 'code' in err && err.code === 'checkout_restart_allowed') { showError(err); return; }
           if (failureStatus(err) === 409) { recoveryPending = true; await status(); if (phase === 'waiting') { error = checkoutOutage; void waitForConfirmation().catch(showError); } return; }
           showError(err);
-          if (!isUnavailable(err)) await waitForConfirmation();
+          // Retain the explicit mode mismatch warning and receipt; do not replace it with generic polling text.
+          if (!isUnavailable(err) && !isDemoPaymentError(err)) await waitForConfirmation();
         }
       } else if (phase === 'waiting') await waitForConfirmation();
     } catch (err) { showError(err); if (isUnavailable(err)) retrySavedStatus(); }
@@ -259,7 +271,7 @@
     try {
       await migrateCheckoutFingerprints();
       if (!ui.cart.length) throw new Error('Your bag is empty.');
-      if (!stubMode && !import.meta.env.PUBLIC_STRIPE_PUBLISHABLE_KEY) throw new Error('This room is not ready to take payments yet.');
+      if (!stubMode) await verifyDemo();
       writeSaved(draftKey, { customer_email: email, customer_name: `${firstName} ${lastName}`.trim(), shipping: { line1, city, state: province, postal_code: postalCode, country } });
       const products = await catalog();
       const lines = ui.cart.map((item) => {
@@ -297,7 +309,7 @@
       if (!checkout) throw new Error('The saved checkout is unavailable.');
       saveCheckout({ ...checkout, id: response.id, total: response.total });
       total = response.total;
-      await paymentScreen(response.payment_client_secret, response.publishable_key);
+      await paymentScreen(response.payment_client_secret, response.publishable_key, response.payment_environment);
     } catch (err) { showError(err); if (checkout && isUnavailable(err)) { phase = 'waiting'; notice = checkoutOutage; } }
     finally { processing = false; }
   }
@@ -380,20 +392,21 @@
     <section class="checkout-tv" aria-labelledby="checkout-title">
       <div class="checkout-tv__screen"><div class="checkout-tv__content">
         <p class="checkout-tv__channel">Moth Milk / Checkout</p><h1 id="checkout-title" tabindex="-1">{#if phase === 'confirmed' && trackingView}Your <em>things.</em>{:else if phase === 'confirmed'}All <em>yours.</em>{:else}Almost <em>yours.</em>{/if}</h1>
+        {#if !stubMode && configuredTest && phase !== 'confirmed'}<p class="checkout-payment__test"><strong>Demo checkout.</strong> No real payment or delivery. Use fictional details and never a real card. Test card: 4242 4242 4242 4242 · any future expiry · any 3-digit CVC.</p>{/if}
         {#if phase === 'restoring'}<div class="checkout-tv__empty"><p role="status">Finding your saved checkout…</p></div>
         {:else if phase === 'confirmed'}
           <div class="checkout-receipt">
-            <p class="checkout-receipt__status" role="status">{notice}</p>
+            <p class="checkout-receipt__status" role="status">{receipt?.payment_environment === 'test' ? 'Demo order confirmed. No money was collected and no items will be shipped.' : notice}</p>
             {#if receipt}
               <div class="checkout-receipt__reference"><span>Order</span><span>{receipt.id}</span></div>
-              {#if trackingView}<div class="checkout-receipt__shipping">
+              {#if trackingView && receipt.payment_environment !== 'test'}<div class="checkout-receipt__shipping">
                 <h2>A note from the room</h2>
                 <p>{receipt.shipment_unavailable ? 'Shipping updates are temporarily unavailable. Your order is still confirmed.' : receipt.shipment?.status ? shipmentLabel(receipt.shipment.status) : 'Your order is confirmed and waiting to be packed.'}</p>
                 {#if receipt.shipment?.tracking_number}<p class="checkout-receipt__tracking">{receipt.shipment.carrier} · {receipt.shipment.tracking_number}</p>{/if}
               </div>{/if}
             {/if}
             <div class="checkout-receipt__actions">
-              {#if receipt}
+              {#if receipt && receipt.payment_environment !== 'test'}
                 {#if trackingView}
                   <button class="checkout-receipt__action" type="button" disabled={polling || recovering || processing} onclick={recover}>{polling || recovering ? 'Checking…' : 'Refresh update'}</button>
                   <button class="checkout-receipt__back" type="button" onclick={() => showTracking(false)}>← Your receipt</button>
@@ -413,10 +426,10 @@
               {:else}<div class="checkout-form__card checkout-form__card--stripe" bind:this={paymentContainer}></div>{/if}
               <div class="checkout-payment__footer"><span aria-hidden="true">✧ · ✧ · ✧</span><span>Safe inside the screen</span></div>
             </div>
-            {#if !stubMode && testMode}<p class="checkout-payment__test">Testing the room? Use 4242 4242 4242 4242, any future expiry, and any three digits for CVC.</p>{/if}
+            {#if !stubMode && testMode}<p class="checkout-payment__test">Use the test card shown above. No actual charge.</p>{/if}
           </fieldset>
             {#if total !== null}<p>Amount from the shop / {money(total, currency)}</p>{/if}
-            <button type="button" aria-busy={processing} disabled={processing} onclick={pay}>{processing ? 'One moment…' : stubMode ? 'Place test order' : 'Place order'} <span aria-hidden="true">→</span></button>
+            <button type="button" aria-busy={processing} disabled={processing} onclick={pay}>{processing ? 'One moment…' : stubMode || testMode ? 'Place test order' : 'Place order'} <span aria-hidden="true">→</span></button>
             <p>Your checkout is saved on this device. Return here to finish it.</p></div>
         {:else}
           <p class="checkout-tv__intro">Where should your things go?</p>

@@ -16,7 +16,7 @@ test('server processing state allows checking but no cancellation or second paym
  await seed(page, { 'moth-milk-pending-checkout': pending });
  await page.goto('/checkout');
  await expect(page.getByRole('button', { name: 'Cancel this checkout' })).toHaveCount(0);
- await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
  expect(app.prepares).toHaveLength(0);
 });
 test('Your Corner closes an ongoing attempt and offers a fresh start', async ({ page, app }) => {
@@ -46,7 +46,7 @@ test('saved attempts resume through the backend using their original key', async
  await page.addInitScript(() => { window.__stripeIntent = 'requires_payment_method'; });
  await seed(page, { 'moth-milk-checkout-attempts': [pending] });
  await page.goto(`/checkout?attempt=${orderId}`);
- await expect(page.getByRole('button', { name: /Place order/ })).toBeVisible();
+ await expect(page.getByRole('button', { name: /Place test order/ })).toBeVisible();
  expect(app.resumes).toEqual([{ idempotency_key: key }]);
  expect(await page.evaluate(() => window.__stripeKeys)).toContain('pk_test_saved_profile');
  expect(app.prepares).toHaveLength(0);

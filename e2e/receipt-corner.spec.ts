@@ -87,7 +87,7 @@ test('account book explains validation, duplicate registration and incorrect log
  await page.getByRole('button', { name: /Continue to payment/ }).click();
  await expect(page.getByText('Secure card fixture')).toBeVisible();
  app.status = 'confirmed';
- await page.getByRole('button', { name: /Place order/ }).click();
+ await page.getByRole('button', { name: /Place test order/ }).click();
  await expect(page.getByRole('heading', { name: 'All yours.' })).toBeVisible();
  await page.locator('.checkout-receipt__actions').getByRole('link', { name: 'Your corner', exact: true }).click();
  for (const slug of ['night-shift-hoodie', 'after-hours-baby-tee']) {

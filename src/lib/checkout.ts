@@ -66,7 +66,7 @@ export function receipts(): Receipt[] {
 export function saveReceipt<T extends Receipt>(receipt: T): T {
   const { body, idempotency_key, tracking_proof, ...safe } = receipt;
   // A new email proof remains in memory until the first successful server status read.
-  const stored = { id: safe.id, status: safe.status, total: safe.total, currency: safe.currency, confirmedAt: safe.confirmedAt, shipment: safe.shipment, shipment_unavailable: safe.shipment_unavailable, items: (safe.items || []).map(({ name, slug, price, quantity, lineId, image, selectedSize, color }) => ({ name, slug, price, quantity, lineId, image, selectedSize, color })) };
+  const stored = { id: safe.id, status: safe.status, payment_environment: safe.payment_environment === 'test' || safe.payment_environment === 'live' ? safe.payment_environment : undefined, total: safe.total, currency: safe.currency, confirmedAt: safe.confirmedAt, shipment: safe.shipment, shipment_unavailable: safe.shipment_unavailable, items: (safe.items || []).map(({ name, slug, price, quantity, lineId, image, selectedSize, color }) => ({ name, slug, price, quantity, lineId, image, selectedSize, color })) };
   if (!writeSaved(receiptKey, [stored, ...receipts().filter(item => item.id !== receipt.id)].slice(0, 10))) throw new Error('Your order is confirmed, but this browser could not save the receipt. Keep your order email.');
   removeCheckoutAttempt(receipt.id);
   return receipt;

@@ -80,3 +80,13 @@ test('cancellation uses the cookie key, rejects foreign origins and clears recov
  expect(closed.ok()).toBeTruthy(); expect((await closed.json()).restart_allowed).toBe(true);
  expect((await context.cookies(origin + '/session')).filter(c => c.name === 'mm_checkout' || c.name === `mm_receipt_${id}`)).toHaveLength(0);
 });
+
+test('payment profile uses only the configured shop; public Stripe mode refuses direct stub orders', async ({page}) => {
+ const headers = { Origin: origin };
+ expect((await page.request.post('/session/v1/auth/login', { headers, data: { email:'reader@example.test', password:'fixture-password' } })).ok()).toBeTruthy();
+ const profile = await page.request.get('/session/v1/payment-config?shop_id=55555555-5555-4555-8555-555555555555', { headers: {'X-Shop-ID':'attacker-shop', Authorization:'Bearer attacker'} });
+ expect(profile.status()).toBe(200);
+ expect(await profile.json()).toEqual({payment_environment:'test',is_test:true,checkout_enabled:true,publishable_key:'pk_test_controlled_browser_fixture'});
+ const direct = await page.request.post('/session/v1/orders',{headers,data:{stripe_payment_method_id:'pm_card_visa'}});
+ expect(direct.status()).toBe(503);
+});

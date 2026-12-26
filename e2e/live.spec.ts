@@ -24,7 +24,7 @@ test('live Stripe test order is confirmed by backend and remains recoverable', a
  await details(page);
  await page.getByLabel('Email address').fill(process.env.E2E_CUSTOMER_EMAIL || `reader-${Date.now()}@example.test`);
  await page.getByRole('button', { name: /Continue to payment/ }).click();
- await expect(page.getByRole('button', { name: /^Place order/ })).toBeVisible();
+ await expect(page.getByRole('button', { name: /^Place test order/ })).toBeVisible();
  checkedTestKey = await page.evaluate(() => Boolean(window.__e2eStripeTestKey));
  expect(checkedTestKey, 'Stripe TEST key must be active before submitting payment').toBe(true);
  const card = page.frameLocator('iframe[title="Secure payment input frame"]');
@@ -33,13 +33,12 @@ test('live Stripe test order is confirmed by backend and remains recoverable', a
  await card.getByRole('textbox', { name: /security code|cvc/i }).fill('123');
  const postcode = card.getByRole('textbox', { name: /postal|zip/i });
  if (await postcode.count()) await postcode.fill('H2H2H2');
- await page.getByRole('button', { name: /^Place order/ }).click();
- await expect(page.getByRole('status')).toContainText('Your order is confirmed', { timeout: 120000 });
+ await page.getByRole('button', { name: /^Place test order/ }).click();
+ await expect(page.getByRole('status')).toContainText('Demo order confirmed. No money was collected and no items will be shipped.', { timeout: 120000 });
  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-receipts'))[0]);
  expect(saved.status).toBe('confirmed'); expect(saved.total).toBeGreaterThan(0);
- expect(saved.idempotency_key).toBeTruthy();
- await page.reload(); await expect(page.getByRole('status')).toContainText('Your order is confirmed');
- await page.getByRole('button', { name: 'Track your things' }).click();
- await expect(page.getByRole('button', { name: 'Refresh update' })).toBeEnabled();
- await expect(page.getByRole('status')).toContainText('Your order is confirmed');
+ expect(saved.payment_environment).toBe('test'); expect(saved.id).toBeTruthy();
+ expect(saved.idempotency_key).toBeUndefined();
+ await page.reload(); await expect(page.getByRole('status')).toContainText('Demo order confirmed. No money was collected and no items will be shipped.');
+ await expect(page.getByRole('button', { name: 'Track your things' })).toHaveCount(0);
 });

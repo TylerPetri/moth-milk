@@ -5,7 +5,7 @@ test('cancel safely closes the saved checkout, preserves the bag and uses a new 
   await page.addInitScript(() => { window.__stripeIntent = 'requires_payment_method'; });
   await seed(page, { 'moth-milk-pending-checkout': { ...pending, paymentSubmitted: false }, 'moth-milk-bag': [item] });
   await page.goto('/checkout', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: /Place order/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Place test order/ })).toBeVisible();
   app.cancelWait = new Promise(resolve => { app.releaseCancel = resolve; });
   const cancel = page.getByRole('button', { name: 'Cancel this checkout' });
   await expect(cancel).toHaveClass('checkout-receipt__action');
@@ -18,7 +18,7 @@ test('cancel safely closes the saved checkout, preserves the bag and uses a new 
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-bag')).length)).toBe(1);
   await details(page);
   await page.getByRole('button', { name: /Continue to payment/ }).click();
-  await expect(page.getByRole('button', { name: /Place order/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Place test order/ })).toBeVisible();
   expect(app.prepares.at(-1).idempotency_key).not.toBe(key);
 });
 
@@ -31,7 +31,7 @@ for (const failure of ['cancelDown', 'cancelRefused', 'cancelInvalid']) {
     await expect(page.getByRole('alert')).toContainText('We couldn’t close this checkout');
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-pending-checkout')).idempotency_key)).toBe(key);
     await expect(page.locator('body')).not.toContainText('PRIVATE');
-    await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-pending-checkout')).idempotency_key)).toBe(key);
     app[failure] = false;

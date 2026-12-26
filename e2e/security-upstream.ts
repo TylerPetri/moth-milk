@@ -17,6 +17,11 @@ const server = http.createServer(async (req, res) => {
    return host === '127.0.0.1:4173' ? send(200, { shop_id: '11111111-1111-4111-8111-111111111111' }) : send(404, { error: 'storefront_not_found' });
  }
  if (req.url === '/health') return send(200, { ok: true });
+ if (req.url?.startsWith('/v1/payment-config')) {
+   if (req.url !== '/v1/payment-config' || req.headers['x-shop-id'] !== '11111111-1111-4111-8111-111111111111' || req.headers.authorization) return send(400, { error: 'fixture_wrong_payment_scope_or_authorization' });
+   return send(200, { payment_environment: 'test', is_test: true, checkout_enabled: true, publishable_key: 'pk_test_controlled_browser_fixture' });
+ }
+
  if (req.url?.startsWith('/v1/auth/') && req.url !== '/v1/auth/me' && req.url !== '/v1/auth/me/books' && req.url !== '/v1/auth/email/verify/request') {
    if (req.headers['x-shop-id'] !== '11111111-1111-4111-8111-111111111111' || req.headers.authorization) return send(400, { error: 'fixture_wrong_customer_scope_or_authorization' });
  }

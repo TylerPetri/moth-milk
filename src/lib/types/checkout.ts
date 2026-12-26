@@ -36,6 +36,7 @@ export interface ReceiptItem {
 export interface Receipt extends CheckoutStatusRequest {
   id: string;
   status?: OrderStatus;
+  payment_environment?: string;
   total?: number | null;
   currency?: Currency;
   confirmedAt?: string;

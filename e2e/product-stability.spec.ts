@@ -49,5 +49,5 @@ test('ordering keeps the textured button steady while preparation is pending', a
  await expect(busy).toBeDisabled(); await expect(busy).toHaveAttribute('aria-busy', 'true');
  expect(await busy.evaluate(node => getComputedStyle(node).opacity)).toBe(opacity);
  await expect(page.locator('.checkout-summary')).toContainText('Mimi Moth Plush');
- app.releasePrepare(); await expect(page.getByRole('button', { name: 'Place order' })).toBeEnabled();
+ app.releasePrepare(); await expect(page.getByRole('button', { name: 'Place test order' })).toBeEnabled();
 });

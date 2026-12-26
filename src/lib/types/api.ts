@@ -63,6 +63,7 @@ export interface PrepareOrderResponse {
   status: OrderStatus;
   payment_client_secret: string;
   publishable_key?: string;
+  payment_environment?: string;
 }
 export interface CheckoutStatusRequest {
   idempotency_key?: UUID;
@@ -137,6 +138,7 @@ export interface RecoveryResponse {
 
 /** Response lookup for exact routes and parameterized order/stock routes. */
 export interface ApiResponses {
+  '/v1/payment-config': import('../demo-payment.ts').DemoPaymentConfig;
   '/v1/products': CatalogResponse;
   '/v1/auth/me': AccountResponse;
   '/v1/auth/login': SessionResponse;

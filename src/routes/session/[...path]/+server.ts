@@ -13,7 +13,7 @@ interface ProxyPayload {
  customer_name?: string; shipping?: ShippingAddress; refresh_token?: string;
  shop_id?: string; status?: string; access_token?: string; access_expires_at?: string;
 }
-const allowed = new Set(['GET /v1/auth/storefront', 'POST /v1/auth/login', 'POST /v1/auth/register', 'POST /v1/auth/refresh', 'POST /v1/auth/logout', 'GET /v1/auth/me', 'GET /v1/auth/me/books', 'PUT /v1/auth/me/books', 'POST /v1/auth/email/verify/request', 'POST /v1/auth/email/verify/confirm', 'POST /v1/auth/password/reset/request', 'POST /v1/auth/password/reset/confirm', 'POST /v1/orders/claim', 'POST /v1/orders/prepare', 'POST /v1/orders', 'POST /v1/checkouts/query', 'GET /v1/checkouts', 'GET /v1/products']);
+const allowed = new Set(['GET /v1/payment-config', 'GET /v1/auth/storefront', 'POST /v1/auth/login', 'POST /v1/auth/register', 'POST /v1/auth/refresh', 'POST /v1/auth/logout', 'GET /v1/auth/me', 'GET /v1/auth/me/books', 'PUT /v1/auth/me/books', 'POST /v1/auth/email/verify/request', 'POST /v1/auth/email/verify/confirm', 'POST /v1/auth/password/reset/request', 'POST /v1/auth/password/reset/confirm', 'POST /v1/orders/claim', 'POST /v1/orders/prepare', 'POST /v1/orders', 'POST /v1/checkouts/query', 'GET /v1/checkouts', 'GET /v1/products']);
 async function readBody(request: Request, limit = 65536) {
   const reader = request.body?.getReader(); if (!reader) return '';
   const decoder = new TextDecoder(); let text = ''; let size = 0;
@@ -53,7 +53,7 @@ const handle: RequestHandler = async ({ request, params, url, cookies }) => {
     const upstream = new URL(env.API_ORIGIN || publicEnv.PUBLIC_API_URL || '');
     if (upstream.username || upstream.password || upstream.search || upstream.hash || !['http:', 'https:'].includes(upstream.protocol) || (url.protocol === 'https:' && upstream.protocol !== 'https:')) throw new Error('Invalid API origin');
     // Stub order submission is reserved for a loopback test upstream.
-    if (path === '/v1/orders' && publicEnv.PUBLIC_PAYMENT_MODE === 'stub' && !isLoopback(upstream.hostname)) return json({ error: 'unavailable' }, { status: 503 });
+    if (path === '/v1/orders' && (publicEnv.PUBLIC_PAYMENT_MODE !== 'stub' || !isLoopback(upstream.hostname) || !isLoopback(url.hostname))) return json({ error: 'unavailable' }, { status: 503 });
     const headers = new Headers({ 'Content-Type': 'application/json' });
     // Do not pass browser Authorization, Cookie, forwarding headers, or arbitrary shop switches upstream.
     let shop = publicEnv.PUBLIC_SHOP_ID;
@@ -68,7 +68,7 @@ const handle: RequestHandler = async ({ request, params, url, cookies }) => {
     headers.set('X-Shop-ID', shop);
     const access = cookies.get('mm_access');
     const credentialAuth = request.method === 'POST' && ['/v1/auth/login', '/v1/auth/register', '/v1/auth/refresh', '/v1/auth/logout', '/v1/auth/email/verify/confirm', '/v1/auth/password/reset/request', '/v1/auth/password/reset/confirm'].includes(path);
-    if (access && !credentialAuth) headers.set('Authorization', `Bearer ${access}`);
+    if (access && !credentialAuth && path !== '/v1/payment-config') headers.set('Authorization', `Bearer ${access}`);
     let body: ProxyPayload | undefined;
     const receiptCookie = (path.endsWith('/checkout-status') || path.endsWith('/checkout-cancel') || path.endsWith('/checkout-resume')) ? `mm_receipt_${path.split('/')[3]}` : '';
     let receiptCredential: CheckoutStatusRequest | undefined;
@@ -106,7 +106,7 @@ const handle: RequestHandler = async ({ request, params, url, cookies }) => {
     const hasReadProof = path.endsWith('/checkout-status') && typeof body?.tracking_proof === 'string' && body.tracking_proof.length > 0 && body.tracking_proof.length <= 1024;
     if ((receiptRoute && (hasReceiptKey || hasReadProof)) || (request.method === 'POST' && path === '/v1/checkouts/query' && Array.isArray(body?.attempts) && body.attempts.length > 0 && body.attempts.every((item: { id?: unknown; idempotency_key?: unknown }) => isShopId(item.id) && isShopId(item.idempotency_key)))) headers.delete('Authorization');
     const send = async () => {
-      const result = await globalThis.fetch(new URL(path + url.search, upstream), { method: request.method, headers, body: body ? JSON.stringify(body) : undefined, redirect: 'error', signal: AbortSignal.timeout(20000) });
+      const result = await globalThis.fetch(new URL(path + (path === '/v1/payment-config' ? '' : url.search), upstream), { method: request.method, headers, body: body ? JSON.stringify(body) : undefined, redirect: 'error', signal: AbortSignal.timeout(20000) });
       return { status: result.status, data: result.status === 204 ? {} : await result.json() };
     };
     const result = path === '/v1/auth/refresh' && body?.refresh_token ? await coordinatedRefresh(shop, body.refresh_token, send) : await send();

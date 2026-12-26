@@ -77,22 +77,22 @@ test('checkout before payment preserves bag and contact details through API outa
  await page.reload(); await expect(page.getByLabel('Email address')).toHaveValue('reader@example.test');
  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Montreal');
  app.catalogDown = false; await page.getByRole('button', { name: /Continue to payment/ }).click();
- await expect(page.getByRole('button', { name: /Place order/ })).toBeEnabled();
+ await expect(page.getByRole('button', { name: /Place test order/ })).toBeEnabled();
 });
 test('lost reservation response retries the same key instead of creating another checkout', async ({ page, app }) => {
  app.prepareDown = true; await seed(page, { 'moth-milk-bag': [item] }); await page.goto('/checkout'); await details(page);
  await page.getByRole('button', { name: /Continue to payment/ }).click(); await expect(page.getByRole('alert')).toContainText('Your checkout is saved');
  const originalKey = app.prepares[0].idempotency_key;
  app.prepareDown = false; await page.evaluate(() => window.dispatchEvent(new Event('online')));
- await expect(page.getByRole('button', { name: /Place order/ })).toBeEnabled();
+ await expect(page.getByRole('button', { name: /Place test order/ })).toBeEnabled();
  expect(app.prepares).toHaveLength(2); expect(app.prepares[1].idempotency_key).toBe(originalKey);
 });
 test('pay waits for backend confirmation, and refresh never submits a second payment', async ({ page, app }) => {
  app.status = 'paid'; await seed(page, { 'moth-milk-bag': [item] }); await page.goto('/checkout'); await details(page);
- await page.getByRole('button', { name: /Continue to payment/ }).click(); await page.getByRole('button', { name: /Place order/ }).click();
+ await page.getByRole('button', { name: /Continue to payment/ }).click(); await page.getByRole('button', { name: /Place test order/ }).click();
  await expect(page.getByRole('status')).toContainText('Payment received');
  expect(await page.evaluate(() => window.__confirms)).toBe(1);
- await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
  app.status = 'confirmed'; await page.reload(); await expect(page.getByRole('status')).toContainText('Your order is confirmed');
  expect(await page.evaluate(() => window.__confirms || 0)).toBe(0); expect(app.prepares).toHaveLength(1);
 });
@@ -124,7 +124,7 @@ test('saved checkout survives a fresh browser context with no session storage', 
 test('connection loss after payment never exposes another pay button', async ({ page, app }) => {
  app.abortStatus = true; await seed(page, { 'moth-milk-pending-checkout': pending, 'moth-milk-bag': [item] });
  await page.goto('/checkout'); await expect(page.getByRole('alert')).toContainText('Please don’t pay again');
- await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
  app.abortStatus = false; app.status = 'confirmed';
  await expect(page.getByRole('status')).toContainText('Your order is confirmed'); expect(app.prepares).toHaveLength(0);
 });
@@ -133,13 +133,13 @@ test('prepare and pay are guarded; an uncertain Stripe result cannot invite anot
  app.prepareWait = new Promise(resolve => { app.releasePrepare = resolve; }); await seed(page, { 'moth-milk-bag': [item] }); await page.goto('/checkout'); await details(page);
  await page.getByRole('button', { name: /Continue to payment/ }).click();
  await expect(page.getByRole('button', { name: /A moment/ })).toBeDisabled(); app.releasePrepare();
- await expect(page.getByRole('button', { name: /Place order/ })).toBeEnabled(); expect(app.prepares).toHaveLength(1);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toBeEnabled(); expect(app.prepares).toHaveLength(1);
  await page.evaluate(() => { window.__holdConfirm = true; window.__stripeNetworkFailure = true; });
- await page.getByRole('button', { name: /Place order/ }).click();
+ await page.getByRole('button', { name: /Place test order/ }).click();
  await expect(page.getByRole('button', { name: /One moment/ })).toBeDisabled();
  await page.evaluate(() => window.__releaseConfirm());
  await expect(page.getByRole('alert')).toContainText('Please don’t pay again');
- await expect(page.getByRole('button', { name: /Place order/ })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: /Place test order/ })).toHaveCount(0);
  expect(await page.evaluate(() => window.__confirms)).toBe(1);
  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moth-milk-pending-checkout')).paymentSubmitted)).toBe(true);
 });
